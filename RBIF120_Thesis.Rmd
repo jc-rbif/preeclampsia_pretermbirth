@@ -23,20 +23,25 @@ rownames(annot) <- annot$GeneID
 so I manually downloaded the raw counts and human genome annotation files from the site to being analysis. 
 
 
+## Dataset pulling after downlaoding from NCBI GEO
 ```{r Dataset pulling, message=FALSE, warning=FALSE}
+
 homedir <- "/Users/jo.lovelace/rbif120"
 
-ptb_raw_counts_table <- read.table(file.path(homedir, "preterm_raw_counts.tsv"), sep = "\t", header = TRUE)
-ptb_raw_counts <- file.path(homedir, "preterm_raw_counts.tsv")
+ptb_blood_raw_counts <- file.path(homedir, "/Datasets/GSE96083_raw_counts_GRCh38.p13_NCBI.tsv")
+preec_raw_counts <- file.path(homedir, "/Datasets/GSE190971_raw_counts_GRCh38.p13_NCBI.tsv")
+human_genome <- file.path(homedir,"/Datasets/Human.GRCh38.p13.annot.tsv")
 
-preec_raw_counts_table <- read.table(file.path(homedir, "preeclampsia_raw_counts.tsv"), sep = "\t", header = TRUE)
-preec_raw_counts <- file.path(homedir, "preeclampsia_raw_counts.tsv")
-
-human_genome <- file.path(homedir,"Human.GRCh38.p13.annot.tsv")
+ptb_placenta_url <- paste0(
+  "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+  "GSE211nnn/GSE211927/suppl/",
+  "GSE211927_All_PRETERM_vs_TERM_DEGs.txt.gz"
+)
 
 ```
 
 
+## Preterm Birth Whole Blood Dataset analysis
 
 ```{r Preterm birth dataset, message=FALSE, warning=FALSE}
 # Version info: R 4.2.2, Biobase 2.58.0, GEOquery 2.66.0, limma 3.54.0
@@ -45,47 +50,53 @@ human_genome <- file.path(homedir,"Human.GRCh38.p13.annot.tsv")
 library(DESeq2)
 library(data.table)
 library(pheatmap)
+library(ggplot2)
+
+# Create the Upregulated and Downrgulated genes folders
+dir.create(file.path(homedir, "Upregulated"), showWarnings = FALSE)
+dir.create(file.path(homedir, "Downregulated"), showWarnings = FALSE)
+dir.create(file.path(homedir, "Images"), showWarnings = FALSE)
 
 #Load raw counts table
-ptb_data <- data.table::fread(ptb_raw_counts)
+ptb_blood_data <- data.table::fread(ptb_blood_raw_counts)
 
 # Extract gene identifiers
-ptb_gene_ids <- ptb_data$GeneID
+ptb_blood_gene_ids <- ptb_data$GeneID
 
 # Extract count columns
-ptb_count_data <- ptb_data[, !"GeneID", with = FALSE]
+ptb_blood_count_data <- ptb_data[, !"GeneID", with = FALSE]
 
 # Convert to numeric matrix
-ptb_tbl <- as.matrix(ptb_count_data)
+ptb_blood_tbl <- as.matrix(ptb_count_data)
 storage.mode(ptb_tbl) <- "double"
 
 # Assign gene identifiers
-rownames(ptb_tbl) <- ptb_gene_ids
+rownames(ptb_blood_tbl) <- ptb_gene_ids
 
 ############################################################
 #### Initial dataset assessment ############################
 ############################################################
 
-ptb_initial_genes <- nrow(ptb_tbl)
-ptb_initial_samples <- ncol(ptb_tbl)
+ptb_blood_initial_genes <- nrow(ptb_blood_tbl)
+ptb_blood_initial_samples <- ncol(ptb_blood_tbl)
 
 # Missing values
-ptb_missing <- sum(is.na(ptb_tbl))
+ptb_blood_missing <- sum(is.na(ptb_blood_tbl))
 
 # Duplicate gene identifiers
-ptb_duplicates <- sum(duplicated(rownames(ptb_tbl)))
+ptb_blood_duplicates <- sum(duplicated(rownames(ptb_blood_tbl)))
 
 # Negative counts
-ptb_negative <- sum(ptb_tbl < 0, na.rm = TRUE)
+ptb_blood_negative <- sum(ptb_blood_tbl < 0, na.rm = TRUE)
 
 # Non-integer counts
-ptb_noninteger <- sum(
-  ptb_tbl %% 1 != 0,
+ptb_blood_noninteger <- sum(
+  ptb_blood_tbl %% 1 != 0,
   na.rm = TRUE
 )
 
 # Initial QC summary
-ptb_initial_summary <- data.frame(
+ptb_blood_initial_summary <- data.frame(
   Metric = c(
     "Initial genes",
     "Initial samples",
@@ -95,77 +106,85 @@ ptb_initial_summary <- data.frame(
     "Non-integer counts"
   ),
   Value = c(
-    ptb_initial_genes,
-    ptb_initial_samples,
-    ptb_missing,
-    ptb_duplicates,
-    ptb_negative,
-    ptb_noninteger
+    ptb_blood_initial_genes,
+    ptb_blood_initial_samples,
+    ptb_blood_missing,
+    ptb_blood_duplicates,
+    ptb_blood_negative,
+    ptb_blood_noninteger
   )
 )
 
-print(ptb_initial_summary)
+print(ptb_blood_initial_summary)
 
 # Validate count matrix before integer conversion
-stopifnot(all(is.finite(ptb_tbl)))
-stopifnot(all(ptb_tbl >= 0))
-stopifnot(all(ptb_tbl %% 1 == 0))
-stopifnot(!anyDuplicated(rownames(ptb_tbl)))
-stopifnot(!anyNA(rownames(ptb_tbl)))
-stopifnot(!any(rownames(ptb_tbl) == ""))
+stopifnot(all(is.finite(ptb_blood_tbl)))
+stopifnot(all(ptb_blood_tbl >= 0))
+stopifnot(all(ptb_blood_tbl %% 1 == 0))
+stopifnot(!anyDuplicated(rownames(ptb_blood_tbl)))
+stopifnot(!anyNA(rownames(ptb_blood_tbl)))
+stopifnot(!any(rownames(ptb_blood_tbl) == ""))
 
 # Convert to integer counts
-storage.mode(ptb_tbl) <- "integer"
+storage.mode(ptb_blood_tbl) <- "integer"
 
 ############################################################
 #### Library Sizes #########################################
 ############################################################
 # Calculate total reads per sample
-library_sizes <- colSums(ptb_tbl)
+library_sizes <- colSums(ptb_blood_tbl)
 
 # Check for missing values
-sum(is.na(ptb_tbl))
+sum(is.na(ptb_blood_tbl))
 
 # Check library sizes
 summary(library_sizes)
 
 # Visualize library sizes
+png(
+  filename = file.path(homedir, "/Images/ptb_blood_library_sizes.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
 barplot(library_sizes,
         main = "Preterm Birth: Library Sizes",
         ylab = "Total Counts",
         las = 2,
         col = "steelblue")
 
+dev.off()
 ############################################################
 #### Load gene annotations #################################
 ############################################################
-ptb_annot <- data.table::fread(human_genome, header = TRUE, quote = "", stringsAsFactors = FALSE, data.table = FALSE)
+ptb_blood_annot <- data.table::fread(human_genome, header = TRUE, quote = "", stringsAsFactors = FALSE, data.table = FALSE)
 
-rownames(ptb_annot) <- ptb_annot$GeneID
+rownames(ptb_blood_annot) <- ptb_blood_annot$GeneID
 
-sum(duplicated(rownames(ptb_annot)))
-sum(rownames(ptb_tbl) %in% rownames(ptb_annot))
+sum(duplicated(rownames(ptb_blood_annot)))
+sum(rownames(ptb_blood_tbl) %in% rownames(ptb_blood_annot))
 
 # Sample selection
-ptb_gsms <- "00000000000000000000000111111111111111"
-ptb_sml <- strsplit(ptb_gsms, split = "")[[1]]
+ptb_blood_gsms <- "00000000000000000000000111111111111111"
+ptb_blood_sml <- strsplit(ptb_blood_gsms, split = "")[[1]]
 
 # Group membership for samples
-ptb_gs <- factor(ptb_sml)
+ptb_blood_gs <- factor(ptb_blood_sml)
 # Verify number of group assignments matches sample count
-stopifnot(length(ptb_gs) == ncol(ptb_tbl))
-table(ptb_gs) # Check group sizes
+stopifnot(length(ptb_blood_gs) == ncol(ptb_blood_tbl))
+table(ptb_blood_gs) # Check group sizes
 
-ptb_groups <- make.names(c("Ctrl", "Tx"))
-levels(ptb_gs) <- ptb_groups
-ptb_sample_info <- data.frame(Group = ptb_gs, row.names = colnames(ptb_tbl))
+ptb_blood_groups <- make.names(c("Ctrl", "Tx"))
+levels(ptb_blood_gs) <- ptb_blood_groups
+ptb_blood_sample_info <- data.frame(Group = ptb_blood_gs, row.names = colnames(ptb_blood_tbl))
 
-ptb_sample_check <- data.frame(
-  Sample = colnames(ptb_tbl),
-  Group = ptb_gs
+ptb_blood_sample_check <- data.frame(
+  Sample = colnames(ptb_blood_tbl),
+  Group = ptb_blood_gs
 )
 
-print(ptb_sample_check)
+print(ptb_blood_sample_check)
 
 ############################################################
 #### Pre-filter low count genes ############################
@@ -173,60 +192,68 @@ print(ptb_sample_check)
 # Keep genes with at least N counts ,
 # where N = size of smallest group
 # Record initial number of genes
-ptb_genes_before <- nrow(ptb_tbl)
-ptb_samples_before <- ncol(ptb_tbl)
+ptb_blood_genes_before <- nrow(ptb_blood_tbl)
+ptb_blood_samples_before <- ncol(ptb_blood_tbl)
 
 # Apply low-count filtering
-ptb_keep <- rowSums(ptb_tbl >= 10) >= min(table(ptb_gs))
+ptb_blood_keep <- rowSums(ptb_blood_tbl >= 10) >= min(table(ptb_blood_gs))
 
-ptb_tbl <- ptb_tbl[ptb_keep, ]
+ptb_blood_tbl <- ptb_blood_tbl[ptb_blood_keep, ]
 
 # Record genes after filtering
-ptb_genes_after <- nrow(ptb_tbl)
+ptb_blood_genes_after <- nrow(ptb_blood_tbl)
 
 # Calculate genes removed
-ptb_genes_removed <- ptb_genes_before - ptb_genes_after
+ptb_blood_genes_removed <- ptb_blood_genes_before - ptb_blood_genes_after
 
 # Calculate percentage removed
-ptb_percent_removed <- (
-  ptb_genes_removed / ptb_genes_before
+ptb_blood_percent_removed <- (
+  ptb_blood_genes_removed / ptb_blood_genes_before
 ) * 100
 
 # Create before/after summary
-ptb_sample_summary <- data.frame(
+ptb_blood_sample_summary <- data.frame(
   Stage = c("Before filtering", "After filtering"),
-  Genes = c(ptb_genes_before, ptb_genes_after),
-  Samples = c(ptb_samples_before, ncol(ptb_tbl))
+  Genes = c(ptb_blood_genes_before, ptb_blood_genes_after),
+  Samples = c(ptb_blood_samples_before, ncol(ptb_blood_tbl))
 )
 
-print(ptb_sample_summary)
+print(ptb_blood_sample_summary)
 
-cat("Genes removed:", ptb_genes_removed, "\n")
-cat("Percentage removed:", round(ptb_percent_removed, 2), "%")
+cat("Genes removed:", ptb_blood_genes_removed, "\n")
+cat("Percentage removed:", round(ptb_blood_percent_removed, 2), "%")
+
+png(
+  filename = file.path(homedir, "/Images/ptb_blood_filtering.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
 
 barplot(
-  ptb_sample_summary$Genes,
-  names.arg = ptb_sample_summary$Stage,
+  ptb_blood_sample_summary$Genes,
+  names.arg = ptb_blood_sample_summary$Stage,
   main = "Preterm Birth: Genes Before and After Filtering",
   ylab = "Number of Genes",
   col = c("lightblue", "steelblue")
 )
 
+dev.off()
 ############################################################
 #### Create DESeq2 dataset #################################
 ############################################################
-ptb_ds <- DESeqDataSetFromMatrix(countData = ptb_tbl, colData = ptb_sample_info, design = ~Group)
-ptb_ds <- DESeq(ptb_ds, test = "Wald", sfType = "poscounts")
+ptb_blood_ds <- DESeqDataSetFromMatrix(countData = ptb_blood_tbl, colData = ptb_blood_sample_info, design = ~Group)
+ptb_blood_ds <- DESeq(ptb_blood_ds, test = "Wald", sfType = "poscounts")
 
 # Variance stabilizing transformation
-ptb_vsd <- vst(ptb_ds, blind = TRUE)
+ptb_blood_vsd <- vst(ptb_blood_ds, blind = TRUE)
 
 # Examine DESeq2 normalization factors
-sizeFactors(ptb_ds)
+sizeFactors(ptb_blood_ds)
 
 # Calculate normalized library sizes
 normalized_library_sizes <- colSums(
-  counts(ptb_ds, normalized = TRUE)
+  counts(ptb_blood_ds, normalized = TRUE)
 )
 
 summary(normalized_library_sizes)
@@ -234,81 +261,102 @@ summary(normalized_library_sizes)
 ############################################################
 #### PCA plot ##############################################
 ############################################################
-plotPCA(ptb_vsd, intgroup = "Group")
+png(
+  filename = file.path(homedir, "/Images/ptb_blood_PCA.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
+plotPCA(ptb_blood_vsd, intgroup = "Group") +
+  labs(title = "Preterm Birth PCA Plot") +
+  theme(plot.title = element_text(hjust = 0.5, size = 16, face = "bold"))
+
+dev.off()
 
 # Extract transformed expression data
-ptb_mat <- assay(ptb_vsd)
+ptb_blood_mat <- assay(ptb_blood_vsd)
 
 # Calculate sample correlations
-ptb_cor <- cor(ptb_mat)
+ptb_blood_cor <- cor(ptb_blood_mat)
 
 # Generate heatmap
-pheatmap(ptb_cor,
+png(
+  filename = file.path(homedir, "/Images/ptb_blood_heatmap.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
+pheatmap(ptb_blood_cor,
          main = "Preterm Birth Sample-to-Sample Correlation",
          clustering_distance_rows = "correlation",
          clustering_distance_cols = "correlation")
 
+dev.off()
+
 ############################################################
 #### Extract results for top genes table ###################
 ############################################################
-ptb_r <- results(ptb_ds,
+ptb_blood_r <- results(ptb_blood_ds,
              contrast = c("Group", "Tx", "Ctrl"),
              alpha = 0.05,
              pAdjustMethod = "fdr")
 
-ptb_r <- ptb_r[!is.na(ptb_r$padj), ]
+ptb_blood_r <- ptb_blood_r[!is.na(ptb_blood_r$padj), ]
 
 ############################################################
 #### Identify significantly upregulated genes ##############
 ############################################################
-ptb_r_up <- ptb_r[ptb_r$padj < 0.05 & ptb_r$log2FoldChange > 1, ]
-ptb_tT_up <- ptb_r_up[order(ptb_r_up$padj), ]
+ptb_blood_r_up <- ptb_blood_r[ptb_blood_r$padj < 0.05 & ptb_blood_r$log2FoldChange > 1, ]
+ptb_blood_up_genes <- ptb_blood_r_up[order(ptb_blood_r_up$padj), ]
 
 # Merge upregulated genes with annotations
-ptb_tT_up <- merge(as.data.frame(ptb_tT_up), ptb_annot, by = 0, sort = FALSE)
+ptb_blood_up_genes <- merge(as.data.frame(ptb_blood_up_genes), ptb_blood_annot, by = 0, sort = FALSE)
 
 # Rename merged gene column
-colnames(ptb_tT_up)[1] <- "GeneID"
+colnames(ptb_blood_up_genes)[1] <- "GeneID"
 
 # Select desired columns
-ptb_tT_up <- subset(ptb_tT_up, select = c("GeneID", "padj", "pvalue",
+ptb_blood_up_genes <- subset(ptb_blood_up_genes, select = c("GeneID", "padj", "pvalue",
                             "lfcSE", "stat", "log2FoldChange",
                             "baseMean", "Symbol", "Description"))
 
 # Extract upregulated gene symbols
-ptb_symbols_up <- unique(na.omit(ptb_tT_up$Symbol))
-print(length(ptb_symbols_up))
+ptb_blood_symbols_up <- unique(na.omit(ptb_blood_up_genes$Symbol))
+cat("ptb_blood_symbols_up:", length(ptb_blood_symbols_up), "\n")
 
 # Export upregulated gene symbols
-writeLines(ptb_symbols_up, file.path(homedir, "ptb_up_gene_symbols.txt"))
+writeLines(ptb_blood_symbols_up, file.path(homedir, "/Upregulated/ptb_blood_up_gene_symbols.txt"))
 
 ############################################################
 ### Identify significantly downregulated genes #############
 ############################################################
-ptb_r_down <- ptb_r[ptb_r$padj < 0.05 & ptb_r$log2FoldChange < -1, ]
-ptb_tT_down <- ptb_r_down[order(ptb_r_down$padj), ]
+ptb_blood_r_down <- ptb_blood_r[ptb_blood_r$padj < 0.05 & ptb_blood_r$log2FoldChange < -1, ]
+ptb_blood_down_genes <- ptb_blood_r_down[order(ptb_blood_r_down$padj), ]
 
 # Merge downregulated genes with annotations
-ptb_tT_down <- merge(as.data.frame(ptb_tT_down), ptb_annot, by = 0, sort = FALSE)
+ptb_blood_down_genes <- merge(as.data.frame(ptb_blood_down_genes), ptb_blood_annot, by = 0, sort = FALSE)
 
 # Rename merged gene column
-colnames(ptb_tT_down)[1] <- "GeneID"
+colnames(ptb_blood_down_genes)[1] <- "GeneID"
 
 # Select desired columns
-ptb_tT_down <- subset(ptb_tT_down, select = c("GeneID", "padj", "pvalue",
+ptb_blood_down_genes <- subset(ptb_blood_down_genes, select = c("GeneID", "padj", "pvalue",
                             "lfcSE", "stat", "log2FoldChange",
                             "baseMean", "Symbol", "Description"))
 
 # Extract downregulated gene symbols
-ptb_symbols_down <- unique(na.omit(ptb_tT_down$Symbol))
-print(length(ptb_symbols_down))
+ptb_blood_symbols_down <- unique(na.omit(ptb_blood_down_genes$Symbol))
+cat("ptb_blood_symbols_down:", length(ptb_blood_symbols_down), "\n")
 
 # Export downregulated gene symbols
-writeLines(ptb_symbols_down, file.path(homedir, "ptb_down_gene_symbols.txt"))
+writeLines(ptb_blood_symbols_down, file.path(homedir, "/Downregulated/ptb_blood_down_gene_symbols.txt"))
 ```
 
 
 
+## Preeclampsia dataset analysis 
 
 ```{r Preeclampsia dataset, message=FALSE, warning=FALSE}
 # Version info: R 4.2.2, Biobase 2.58.0, GEOquery 2.66.0, limma 3.54.0
@@ -402,11 +450,22 @@ sum(is.na(preec_tbl))
 summary(preec_library_sizes)
 
 # Visualize library sizes
+png(
+  filename = file.path(homedir, "/Images/preec_library_sizes.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
+# Create barplot
 barplot(preec_library_sizes,
         main = "Preeclampsia: Library Sizes",
         ylab = "Total Counts",
         las = 2,
         col = "steelblue")
+
+# Close graphics device and save file
+dev.off()
 
 ############################################################
 #### Load gene annotations #################################
@@ -431,16 +490,53 @@ preec_gs <- factor(preec_sml)
 stopifnot(length(preec_gs) == ncol(preec_tbl))
 table(preec_gs) # Check group sizes
 
-preec_groups <- make.names(c("Placenta_Ctrl", "Placenta_Tx", "MedLarge_Ctrl", "MedLarge_Tx", "Small_Ctrl", "Small_Tx"))
-levels(preec_gs) <- preec_groups
-preec_sample_info <- data.frame(Group = preec_gs, row.names = colnames(preec_tbl))
 
-preec_sample_check <- data.frame(
-  Sample = colnames(preec_tbl),
-  Group = preec_gs
+
+# Define experimental groups
+preec_groups <- make.names(c(
+  "Placenta_Ctrl",
+  "Placenta_Tx",
+  "MedLarge_Ctrl",
+  "MedLarge_Tx",
+  "Small_Ctrl",
+  "Small_Tx"
+))
+
+levels(preec_gs) <- preec_groups
+
+# Extract tissue type
+preec_tissue <- ifelse(
+  grepl("^Placenta", preec_groups[as.integer(preec_gs)]),
+  "Placenta",
+  "STB-EVs"
 )
 
-print(preec_sample_check)
+# Extract EV size
+preec_ev_size <- ifelse(
+  grepl("^MedLarge", preec_groups[as.integer(preec_gs)]),
+  "MedLarge",
+  ifelse(
+    grepl("^Small", preec_groups[as.integer(preec_gs)]),
+    "Small",
+    "Not applicable"
+  )
+)
+
+# Create sample metadata
+preec_sample_info <- data.frame(
+  Group = preec_gs,
+  TissueType = preec_tissue,
+  EV_Size = preec_ev_size,
+  row.names = colnames(preec_tbl)
+)
+
+# Check metadata
+print(preec_sample_info)
+
+# Check sample distribution
+table(preec_sample_info$TissueType)
+table(preec_sample_info$EV_Size)
+table(preec_sample_info$Group)
 
 ############################################################
 #### Pre-filter low count genes ############################
@@ -479,6 +575,13 @@ print(preec_sample_summary)
 cat("Genes removed:", preec_genes_removed, "\n")
 cat("Percentage removed:", round(preec_percent_removed, 2), "%")
 
+png(
+  filename = file.path(homedir, "/Images/preec_filtering.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
 barplot(
   preec_sample_summary$Genes,
   names.arg = preec_sample_summary$Stage,
@@ -486,6 +589,8 @@ barplot(
   ylab = "Number of Genes",
   col = c("lightblue", "steelblue")
 )
+
+dev.off()
 
 ############################################################
 #### Create DESeq2 dataset #################################
@@ -509,7 +614,25 @@ summary(preec_normalized_library_sizes)
 ############################################################
 #### PCA plot ##############################################
 ############################################################
-plotPCA(preec_vsd, intgroup = "Group")
+png(
+  filename = file.path(homedir, "/Images/preec_PCA.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
+plotPCA(preec_vsd, intgroup = c("Group", "TissueType")) +
+  labs(title = "Preeclampsia PCA Plot") +
+  theme(plot.title = element_text(
+    hjust = 0.5,
+    size = 16,
+    face = "bold"
+  ))
+
+dev.off()
+############################################################
+#### Sample-to-Sample Correlation Heatmap ##################
+############################################################
 
 # Extract transformed expression data
 preec_mat <- assay(preec_vsd)
@@ -517,12 +640,38 @@ preec_mat <- assay(preec_vsd)
 # Calculate sample correlations
 preec_cor <- cor(preec_mat)
 
-# Generate heatmap
-pheatmap(preec_cor,
-         main = "Preeclampsia Sample-to-Sample Correlation",
-         clustering_distance_rows = "correlation",
-         clustering_distance_cols = "correlation")
+# Extract sample metadata
+sample_annotation <- as.data.frame(colData(preec_vsd))
 
+# Select annotations
+annotation_col <- sample_annotation[
+  , c("Group", "EV_Size"),
+  drop = FALSE
+]
+
+# Match annotations to correlation matrix
+annotation_col <- annotation_col[
+  colnames(preec_cor), , drop = FALSE
+]
+
+# Generate heatmap
+png(
+  filename = file.path(homedir, "/Images/preec_heatmap.png"),
+  width = 1200,
+  height = 800,
+  res = 150
+)
+
+pheatmap(
+  preec_cor,
+  main = "Preeclampsia Sample-to-Sample Correlation",
+  clustering_distance_rows = "correlation",
+  clustering_distance_cols = "correlation",
+  annotation_col = annotation_col,
+  annotation_row = annotation_col
+)
+
+dev.off()
 ############################################################
 #### Placenta: Differential Expression Analysis ############
 ############################################################
@@ -565,10 +714,10 @@ preec_up_placenta <- subset(preec_up_placenta,select = c(
 
 # Extract gene symbols
 preec_symbols_up_placenta <- unique(na.omit(preec_up_placenta$Symbol))
-print(length(preec_symbols_up_placenta))
+cat("preec_symbols_up_placenta:", length(preec_symbols_up_placenta), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_up_placenta,file.path(homedir, "preec_up_placenta_gene_symbols.txt"))
+writeLines(preec_symbols_up_placenta,file.path(homedir, "/Upregulated/preec_up_placenta_gene_symbols.txt"))
 
 ######## MedLarge Group ####################################
 preec_up_medlarge <- preec_r_medlarge[ preec_r_medlarge$padj < 0.05 & preec_r_medlarge$log2FoldChange > 1,]
@@ -593,10 +742,10 @@ preec_up_medlarge <- subset(preec_up_medlarge,select = c(
 
 # Extract gene symbols
 preec_symbols_up_medlarge <- unique(na.omit(preec_up_medlarge$Symbol))
-print(length(preec_symbols_up_medlarge))
+cat("preec_symbols_up_medlarge:", length(preec_symbols_up_medlarge), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_up_medlarge,file.path(homedir, "preec_up_medlarge_gene_symbols.txt"))
+writeLines(preec_symbols_up_medlarge,file.path(homedir, "/Upregulated/preec_up_medlarge_gene_symbols.txt"))
 
 
 ######## Small Group ####################################
@@ -622,10 +771,10 @@ preec_up_small <- subset(preec_up_small,select = c(
 
 # Extract gene symbols
 preec_symbols_up_small <- unique(na.omit(preec_up_small$Symbol))
-print(length(preec_symbols_up_small))
+cat("preec_symbols_up_small:", length(preec_symbols_up_small), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_up_small,file.path(homedir, "preec_up_small_gene_symbols.txt"))
+writeLines(preec_symbols_up_small,file.path(homedir, "/Upregulated/preec_up_small_gene_symbols.txt"))
 
 ############################################################
 #### Identify significantly downregulated genes ############
@@ -654,10 +803,10 @@ preec_down_placenta <- subset(preec_down_placenta,select = c(
 
 # Extract gene symbols
 preec_symbols_down_placenta <- unique(na.omit(preec_down_placenta$Symbol))
-print(length(preec_symbols_down_placenta))
+cat("preec_symbols_down_placenta:", length(preec_symbols_down_placenta), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_down_placenta,file.path(homedir, "preec_down_placenta_gene_symbols.txt"))
+writeLines(preec_symbols_down_placenta,file.path(homedir, "/Downregulated/preec_down_placenta_gene_symbols.txt"))
 
 ######## MedLarge Group ####################################
 preec_down_medlarge <- preec_r_medlarge[preec_r_medlarge$padj < 0.05 & preec_r_medlarge$log2FoldChange < -1,]
@@ -682,10 +831,10 @@ preec_down_medlarge <- subset(preec_down_medlarge,select = c(
 
 # Extract gene symbols
 preec_symbols_down_medlarge <- unique(na.omit(preec_down_medlarge$Symbol))
-print(length(preec_symbols_down_medlarge))
+cat("preec_symbols_down_medlarge:", length(preec_symbols_down_medlarge), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_down_medlarge,file.path(homedir, "preec_down_medlarge_gene_symbols.txt"))
+writeLines(preec_symbols_down_medlarge,file.path(homedir, "/Downregulated/preec_down_medlarge_gene_symbols.txt"))
 
 ######## Small Group ####################################
 preec_down_small <- preec_r_small[preec_r_small$padj < 0.05 & preec_r_small$log2FoldChange < -1,]
@@ -710,63 +859,1841 @@ preec_down_small <- subset(preec_down_small,select = c(
 
 # Extract gene symbols
 preec_symbols_down_small <- unique(na.omit(preec_down_small$Symbol))
-cat("preec_symbols_down_small", length(preec_symbols_down_small), "\n")
+cat("preec_symbols_down_small:", length(preec_symbols_down_small), "\n")
 
 # Export gene symbols
-writeLines(preec_symbols_down_small,file.path(homedir, "preec_down_small_gene_symbols.txt"))
+writeLines(preec_symbols_down_small,file.path(homedir, "/Downregulated/preec_down_small_gene_symbols.txt"))
 ```
 
 
+## Preterm Birth Placenta Data Analysis 
+
+```{r}
+library(data.table)
+library(org.Hs.eg.db)
+library(AnnotationDbi)
+
+# Define GEO download URL
+ptb_placenta_url <- paste0(
+  "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+  "GSE211nnn/GSE211927/suppl/",
+  "GSE211927_All_PRETERM_vs_TERM_DEGs.txt.gz"
+)
+
+# Define destination
+ptb_placenta_file <- file.path(homedir,"Datasets","GSE211927_All_PRETERM_vs_TERM_DEGs.txt.gz")
+
+# Download file
+download.file(url = ptb_placenta_url,destfile = ptb_placenta_file,mode = "wb")
+
+ptb_placenta_df <- data.table::fread(ptb_placenta_file, sep = "\t", quote = "", fill = TRUE)
+setnames(ptb_placenta_df, "background", "ensembl_id")
+
+# Clean IDs: drop version suffixes (ENSG...​.5) and any junk rows
+ptb_placenta_df[, ensembl_id := sub("\\..*$", "", ensembl_id)]
+ptb_placenta_df <- ptb_placenta_df[grepl("^ENSG[0-9]+$", ensembl_id)]
+
+# Make sure stats columns are numeric and sane
+num_cols <- c("logFC", "AveExpr", "t", "P.Value", "adj.P.Val", "B")
+ptb_placenta_df[, (num_cols) := lapply(.SD, as.numeric), .SDcols = num_cols]
+range(ptb_placenta_df$adj.P.Val, na.rm = TRUE)   # should be within 0–1
+
+# Map Ensembl -> HGNC symbol
+ptb_placenta_df$symbol <- mapIds(org.Hs.eg.db,
+                    keys = ptb_placenta_df$ensembl_id,
+                    column = "SYMBOL",
+                    keytype = "ENSEMBL",
+                    multiVals = "first")
+
+sum(is.na(ptb_placenta_df$symbol))                 # how many unmapped
+sum(duplicated(ptb_placenta_df$symbol[!is.na(ptb_placenta_df$symbol)]))  # duplicate symbols
+
+# Clean the authors' symbol column
+ptb_placenta_df[, hgnc_symbol := trimws(as.character(hgnc_symbol))]
+ptb_placenta_df[hgnc_symbol == "" | grepl("^[0-9.eE+-]+$", hgnc_symbol), hgnc_symbol := NA]
+
+# Where both exist, how often do they agree?
+both <- ptb_placenta_df[!is.na(hgnc_symbol) & !is.na(symbol)]
+mean(both$hgnc_symbol == both$symbol)       # want this close to 1
+both[hgnc_symbol != symbol, .(ensembl_id, hgnc_symbol, symbol)]  # inspect mismatches
+
+# Combine: authors' symbol first, mapped symbol as fallback
+ptb_placenta_df[, gene := fifelse(!is.na(hgnc_symbol), hgnc_symbol, symbol)]
+
+sum(is.na(ptb_placenta_df$gene))   # genes with no symbol from either source
+
+# realigning shifted columns
+bad_idx <- which(ptb_placenta_df$adj.P.Val < 0 | ptb_placenta_df$adj.P.Val > 1 |
+                 is.na(ptb_placenta_df$adj.P.Val))
+
+fx <- ptb_placenta_df[bad_idx]
+new <- data.table(
+  logFC     = as.numeric(fx$size),
+  AveExpr   = fx$logFC,
+  t         = fx$AveExpr,
+  P.Value   = fx$t,
+  adj.P.Val = fx$P.Value,
+  B         = fx$adj.P.Val
+)
+ptb_placenta_df[bad_idx, c("logFC","AveExpr","t","P.Value","adj.P.Val","B") :=
+             new[, .(logFC, AveExpr, t, P.Value, adj.P.Val, B)]]
+
+#Rebuild the gene column and clean up
+ptb_placenta_df[, gene := fifelse(!is.na(hgnc_symbol), hgnc_symbol, symbol)]
+final_ptb_placenta_df <- ptb_placenta_df[!is.na(gene)]
+final_ptb_placenta_df <- final_ptb_placenta_df[order(adj.P.Val)][!duplicated(gene)]
+nrow(final_ptb_placenta_df)
+
+#Define the sets, using the same thresholds as for your other datasets
+ptb_placenta_sig_genes  <- final_ptb_placenta_df[adj.P.Val < 0.05]   # already true for all rows
+ptb_placenta_up_genes   <- ptb_placenta_sig_genes[logFC > 0, gene]
+ptb_placenta_down_genes <- ptb_placenta_sig_genes[logFC < 0, gene]
+length(ptb_placenta_up_genes)
+length(ptb_placenta_down_genes)
+
+# Count significant genes
+final_ptb_placenta_df %>%
+  summarise(
+    total = n(),
+    significant = sum(adj.P.Val < 0.05, na.rm = TRUE),
+    upregulated = sum(adj.P.Val < 0.05 & logFC > 0, na.rm = TRUE),
+    downregulated = sum(adj.P.Val < 0.05 & logFC < 0, na.rm = TRUE)
+  )
+
+# Combined significant upregulated genes
+ptb_placenta_up <- final_ptb_placenta_df %>%
+  filter(
+    !is.na(hgnc_symbol),
+    adj.P.Val < 0.05,
+    logFC > 0
+  ) %>%
+  arrange(adj.P.Val)
+
+# Combined significant upregulated genes
+ptb_placenta_down <- final_ptb_placenta_df %>%
+  filter(
+    !is.na(hgnc_symbol),
+    adj.P.Val < 0.05,
+    logFC < 0
+  ) %>%
+  arrange(adj.P.Val)
 
 
-
-cat("preec_symbols_down_small genes:", length(preec_symbols_down_small), "\n")
-
-
-
-
+# Extract gene symbols
+nrow(ptb_placenta_up)
+ptb_placenta_up_symbols <- unique(na.omit(ptb_placenta_up$symbol))
+writeLines(ptb_placenta_up_symbols,file.path(homedir, "/Upregulated/ptb_placenta_up_symbols.txt"))
 
 
-
-
-
-
-
-## Step 2: Finding overlapping genes between the preterm birth and preeclampsia datasets
-
-```{r finding overlapping genes}
+nrow(ptb_placenta_down)
+ptb_placenta_down_symbols <- unique(na.omit(ptb_placenta_down$symbol))
+writeLines(ptb_placenta_down_symbols,file.path(homedir, "/Downregulated/ptb_placenta_down_symbols.txt"))
 
 ```
 
+## Step 2: Finding common genes between all the datasets
 
+```{r finding common genes between all the datasets}
+###################################################################
+#### Identify Common Genes Between all the datasets ###############
+###################################################################
 
-```{r VennDiagram}
-library(ggVennDiagram)
+# Identify shared upregulated genes
+all_common_up_genes <- Reduce(intersect,list(preec_up_placenta$Symbol,ptb_blood_up_genes$Symbol,ptb_placenta_up$symbol))
+
+# Identify shared downregulated genes
+all_common_down_genes <- Reduce(intersect, list(preec_down_placenta$Symbol, ptb_blood_down_genes$Symbol, ptb_placenta_down$symbol))
+
+# Count common genes
+cat("Total common upregulated genes between all datasets:", length(all_common_up_genes), "\n")
+print(all_common_up_genes)
+
+cat("Total common downregulated genes between all datasets:", length(all_common_down_genes), "\n")
+print(all_common_down_genes)
+
+# Extract shared upregulated gene information
+#all_common_up_genes_results <- merge(preec_up_placenta,ptb_blood_up_genes,by = "GeneID",suffixes = c("_Placenta", "_PTB"))
+
+# Extract shared downregulated gene information
+#all_common_down_genes_results <- merge(preec_down_placenta,ptb_blood_down_genes,by = "GeneID",suffixes = c("_Placenta", "_PTB"))
+
+# Export common genes
+#writeLines(common_up_ptb_blood_preec_results$Symbol_Placenta ,file.path(homedir, "/Upregulated/up_ptb_blood_preec_symbols.txt"))
+#writeLines(common_up_ptb_blood_preec_results$GeneID,file.path(homedir, "/Upregulated/up_ptb_blood_preec_GeneID.txt"))
 
 ```
 
-## Step 3: Analysis on the overlapping genes via GSEA
+## Step 3: Finding common genes between PTB placenta dataset and Preeclampsia placenta dataset
+
+```{r finding common genes between PTB placenta and placenta preeclampsia samples}
+######################################################################################
+#### Identify Common Genes Between PTB placenta and placenta preeclampsia samples ####
+######################################################################################
+
+# Identify shared upregulated genes using GeneIDs
+all_placenta_common_up <- intersect(ptb_placenta_up$symbol, preec_up_placenta$Symbol)
+
+# Identify shared downregulated genes using GeneIDs
+all_placenta_common_down <- intersect(ptb_placenta_down$symbol, preec_down_placenta$Symbol)
+
+# Count common genes
+cat("Total common upregulated genes between placenta samples:", length(all_placenta_common_up), "\n")
+print(all_placenta_common_up)
+
+cat("Total common downregulated genes between placenta samples:", length(all_placenta_common_down), "\n")
+print(all_placenta_common_down)
+
+# Extract shared upregulated gene information
+#all_placenta_common_up_results <- merge(ptb_placenta_up,preec_up_placenta,by = "GeneID",suffixes = c("_Placenta", "_PTB"))
+
+# Extract shared downregulated gene information
+#all_placenta_common_down_results <- merge(ptb_placenta_down,preec_down_placenta,by = "GeneID",suffixes = c("_Placenta", "_PTB"))
+
+# Export common genes
+#writeLines(common_up_ptb_blood_preec_results$Symbol_Placenta ,file.path(homedir, "/Upregulated/up_ptb_blood_preec_symbols.txt"))
+#writeLines(common_up_ptb_blood_preec_results$GeneID,file.path(homedir, "/Upregulated/up_ptb_blood_preec_GeneID.txt"))
+```
+```{r Upregulated VennDiagram between PTB placenta and Preeclampsia placenta samples}
+library(ggvenn)
+library(ggplot2)
+
+venn_plot <- ggvenn(
+  list(
+    "PTB Placenta" = na.omit(ptb_placenta_up$symbol),
+    "Preeclampsia Placenta" = na.omit(preec_up_placenta$Symbol)
+  ),
+  fill_color = c("#8064A2", "#B8A6D1"),
+  fill_alpha = 0.6,
+  stroke_size = 0.8,
+  set_name_size = 5,
+  text_size = 5
+) +
+  ggtitle(
+    "Overlap of Upregulated DEGs Between Placenta Preterm Birth\nand Placenta Preeclampsia Tissue"
+  ) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 14,
+      margin = margin(b = 15)
+    ),
+    plot.margin = grid::unit(c(1.2, 1.5, 1.2, 1.5), "cm")
+  )
+
+venn_plot
+
+ggsave(
+  filename = file.path(homedir, "Images", "all_placenta_common_up.png"),
+  plot = venn_plot,
+  width = 8,
+  height = 6,
+  dpi = 300
+)
+```
 
 
-## Step 4: Analysis of common transcription factors via LISA
+```{r Downregulated VennDiagram between PTB placenta and Preeclampsia placenta samples}
+library(ggvenn)
+library(ggplot2)
 
-```{r common transcription factors via LISA, message=FALSE, warning=FALSE}
+venn_plot <- ggvenn(
+  list(
+    "PTB Placenta" = na.omit(ptb_placenta_down$symbol),
+    "Preeclampsia Placenta" = na.omit(preec_down_placenta$Symbol)
+  ),
+  fill_color = c("#8064A2", "#B8A6D1"),
+  fill_alpha = 0.6,
+  stroke_size = 0.8,
+  set_name_size = 5,
+  text_size = 5
+) +
+  ggtitle(
+    "Overlap of Downregulated DEGs Between Placenta Preterm Birth\nand Placenta Preeclampsia Tissue"
+  ) +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 14,
+      margin = margin(b = 15)
+    ),
+    plot.margin = grid::unit(c(1.2, 1.5, 1.2, 1.5), "cm")
+  )
+
+venn_plot
+
+ggsave(
+  filename = file.path(homedir, "Images", "all_placenta_common_down.png"),
+  plot = venn_plot,
+  width = 8,
+  height = 6,
+  dpi = 300
+)
+```
+
+
+## Step 4: Exploration of common placental genes in Whole Blood PTB
+```{r}
+######################################################
+#### Exploring placental genes in Whole Blood PTB ####
+######################################################
+
+# Identify shared upregulated genes using GeneIDs
+placenta_in_WB_up <- intersect(all_placenta_common_up, ptb_blood_up_genes$Symbol)
+
+# Identify shared downregulated genes using GeneIDs
+placenta_in_WB_down <- intersect(all_placenta_common_down, ptb_blood_down_genes$Symbol)
+
+# Count common genes
+cat("Upregulated placental gene matches in whole blood PTB:", length(placenta_in_WB_up), "\n")
+print(placenta_in_WB_up)
+
+cat("Downregulated placental gene matches in whole blood PTB:", length(placenta_in_WB_down), "\n")
+print(placenta_in_WB_down)
+```
+
+## Step 5: Analysis on the significant DEGs via  MSigDB Analysis
+https://www.gsea-msigdb.org/gsea/msigdb/human/annotate.jsp?continue
+
+```{r}
 library(readr)
+#########################################
+#### Loading GSEA files #################
+#########################################
+
+# Placenta PTB Pathways 
+up_ptb_placenta_c2 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_placenta_c2.tsv"), skip = 9)
+up_ptb_placenta_c5 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_placenta_c5.tsv"), skip = 9)
+up_ptb_placenta_c7 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_placenta_c7.tsv"), skip = 9)
+up_ptb_placenta_c8 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_placenta_c8.tsv"), skip = 9)
+
+down_ptb_placenta_hallmark <- read_tsv(file.path(homedir, "/GSEA/down_ptb_placenta_hallmark.tsv"), skip = 9)
+down_ptb_placenta_c2 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_placenta_c2.tsv"), skip = 9)
+down_ptb_placenta_c5 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_placenta_c5.tsv"), skip = 9)
+down_ptb_placenta_c7 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_placenta_c7.tsv"), skip = 9)
+down_ptb_placenta_c8 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_placenta_c8.tsv"), skip = 9)
+
+
+#Preeclampsia Placenta Pathways 
+up_preec_hallmark <- read_tsv(file.path(homedir, "/GSEA/up_preec_hallmark.tsv"), skip = 9)
+up_preec_c2 <- read_tsv(file.path(homedir, "/GSEA/up_preec_c2.tsv"), skip = 9)
+up_preec_c5 <- read_tsv(file.path(homedir, "/GSEA/up_preec_c5.tsv"), skip = 9)
+up_preec_c7 <- read_tsv(file.path(homedir, "/GSEA/up_preec_c7.tsv"), skip = 9)
+up_preec_c8 <- read_tsv(file.path(homedir, "/GSEA/up_preec_c8.tsv"), skip = 9)
+
+down_preec_c2 <- read_tsv(file.path(homedir, "/GSEA/down_preec_c2.tsv"), skip = 9)
+down_preec_c5 <- read_tsv(file.path(homedir, "/GSEA/down_preec_c5.tsv"), skip = 9)
+down_preec_c7 <- read_tsv(file.path(homedir, "/GSEA/down_preec_c7.tsv"), skip = 9)
+down_preec_c8 <- read_tsv(file.path(homedir, "/GSEA/down_preec_c8.tsv"), skip = 9)
+
+
+#Whole Blood PTB Pathways 
+up_ptb_blood_hallmark <- read_tsv(file.path(homedir, "/GSEA/up_ptb_blood_hallmark.tsv"), skip = 9)
+up_ptb_blood_c2 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_blood_c2.tsv"), skip = 9)
+up_ptb_blood_c5 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_blood_c5.tsv"), skip = 9)
+up_ptb_blood_c7 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_blood_c7.tsv"), skip = 9)
+up_ptb_blood_c8 <- read_tsv(file.path(homedir, "/GSEA/up_ptb_blood_c8.tsv"), skip = 9)
+
+down_ptb_blood_c2 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_blood_c2.tsv"), skip = 9)
+down_ptb_blood_c5 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_blood_c5.tsv"), skip = 9)
+down_ptb_blood_c7 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_blood_c7.tsv"), skip = 9)
+down_ptb_blood_c8 <- read_tsv(file.path(homedir, "/GSEA/down_ptb_blood_c8.tsv"), skip = 9)
 
 ```
 
-## Step 5: Analysis of common (upstream?) TFs via Cistrome DB Toolkit
 
 
-```{r common upstream TFs via Cistrome DB Toolkit}
+```{r}
+###################################################################
+#### Identifying significantly enriched pathways ##################
+###################################################################
+library(dplyr)
+
+##################################################
+# Hallmark Datasets
+up_preec_hallmark_sig<- up_preec_hallmark %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_ptb_blood_hallmark_sig <- up_ptb_blood_hallmark %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+
+down_ptb_placenta_hallmark_sig <- down_ptb_placenta_hallmark %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+##################################################
+# C2 datasets
+up_ptb_placenta_c2_sig <- up_ptb_placenta_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_preec_c2_sig <- up_preec_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_ptb_blood_c2_sig <- up_ptb_blood_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+down_ptb_placenta_c2_sig <- down_ptb_placenta_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_preec_c2_sig <- down_preec_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_ptb_blood_c2_sig <- down_ptb_blood_c2 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+##################################################
+# C5 datasets
+
+up_ptb_placenta_c5_sig <- up_ptb_placenta_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_preec_c5_sig <- up_preec_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_ptb_blood_c5_sig <- up_ptb_blood_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+down_ptb_placenta_c5_sig <- down_ptb_placenta_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_preec_c5_sig <- down_preec_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_ptb_blood_c5_sig <- down_ptb_blood_c5 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+##################################################
+# C7 datasets
+
+up_ptb_placenta_c7_sig <- up_ptb_placenta_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_preec_c7_sig <- up_preec_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_ptb_blood_c7_sig <- up_ptb_blood_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+down_ptb_placenta_c7_sig <- down_ptb_placenta_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_preec_c7_sig <- down_preec_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_ptb_blood_c7_sig <- down_ptb_blood_c7 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+##################################################
+# C8 datasets
+
+up_ptb_placenta_c8_sig <- up_ptb_placenta_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_preec_c8_sig <- up_preec_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+up_ptb_blood_c8_sig <- up_ptb_blood_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+down_ptb_placenta_c8_sig <- down_ptb_placenta_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_preec_c8_sig <- down_preec_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+down_ptb_blood_c8_sig <- down_ptb_blood_c8 %>% filter("FDR q-value" < 0.05) %>% arrange("FDR q-value")
+
+##################################################
+#### Combining enriched results ##################
+##################################################
+
+up_placenta_gsea_list <- list(
+  up_ptb_plac_c2 = up_ptb_placenta_c2,
+  up_ptb_plac_c5 = up_ptb_placenta_c7,
+  up_ptb_plac_c7 = up_ptb_placenta_c5,
+  up_ptb_plac_c8 = up_ptb_placenta_c8,
+  up_pe_H = up_preec_hallmark,
+  up_pe_c2 = up_preec_c2,
+  up_pe_c5 = up_preec_c5,
+  up_pe_c7 = up_preec_c7,
+  up_pe_c8 = up_preec_c8
+)
+
+up_gsea_list <- list(
+  up_ptb_plac_c2 = up_ptb_placenta_c2,
+  up_ptb_plac_c5 = up_ptb_placenta_c5,
+  up_ptb_plac_c7 = up_ptb_placenta_c7,
+  up_ptb_plac_c8 = up_ptb_placenta_c8,
+  up_pe_H = up_preec_hallmark,
+  up_pe_c2 = up_preec_c2,
+  up_pe_c5 = up_preec_c5,
+  up_pe_c7 = up_preec_c7,
+  up_pe_c8 = up_preec_c8,
+  up_ptb_b_H = up_ptb_blood_hallmark,
+  up_ptb_b_c2 = up_ptb_blood_c2,
+  up_ptb_b_c5 = up_ptb_blood_c5,
+  up_ptb_b_c7 = up_ptb_blood_c7,
+  up_ptb_b_c8 = up_ptb_blood_c8
+)
+
+######################################
+## Placenta Analysis Prep
+#######################################
+up_placenta_gsea_list <- lapply(up_placenta_gsea_list, function(up_placenta_df) {
+  up_placenta_df %>%
+    mutate(across(
+      c(`# Genes in Gene Set (K)`,
+        `# Genes in Overlap (k)`,
+        `k/K`,
+        `p-value`,
+        `FDR q-value`),
+      as.numeric
+    ))
+})
+
+up_placenta_gsea_results <- bind_rows(
+  up_placenta_gsea_list,
+  .id = "analysis"
+)
+
+up_placenta_gsea_results <- up_placenta_gsea_results %>%
+  mutate(
+    comparison = case_when(
+      grepl("^up_ptb_plac_", analysis) ~ "Placenta Preterm Birth",
+      grepl("^up_pe_", analysis) ~ "Placenta Preeclampsia"    
+      ),
+    collection = sub(
+      "^(up_ptb_plac|up_pe)_",
+      "",
+      analysis
+    )
+  )
+
+str(up_placenta_gsea_results)
+dim(up_placenta_gsea_results)
+head(up_placenta_gsea_results)
+
+up_placenta_gsea_significant <- up_placenta_gsea_results %>%
+  filter(!is.na(`FDR q-value`),
+         `FDR q-value` < 0.05) %>%
+  arrange(`FDR q-value`)
+
+head(up_placenta_gsea_significant)
+
+#############################
+# All Datasets Analysis Prep
+#############################
+up_gsea_list <- lapply(up_gsea_list, function(up_df) {
+  up_df %>%
+    mutate(across(
+      c(`# Genes in Gene Set (K)`,
+        `# Genes in Overlap (k)`,
+        `k/K`,
+        `p-value`,
+        `FDR q-value`),
+      as.numeric
+    ))
+})
+
+up_gsea_results <- bind_rows(
+  up_gsea_list,
+  .id = "analysis"
+)
+
+up_gsea_results <- up_gsea_results %>%
+  mutate(
+    comparison = case_when(
+      grepl("^up_ptb_plac_", analysis) ~ "Placenta Preterm Birth",
+      grepl("^up_pe_", analysis) ~ "Placenta Preeclampsia",
+      grepl("^up_ptb_b_", analysis) ~ "Whole Blood Preterm Birth"
+      ),
+    collection = sub(
+      "^(up_ptb_plac|up_pe|up_ptb_b)_",
+      "",
+      analysis
+    )
+  )
+
+str(up_gsea_results)
+dim(up_gsea_results)
+head(up_gsea_results)
+
+up_gsea_significant <- up_gsea_results %>%
+  filter(!is.na(`FDR q-value`),
+         `FDR q-value` < 0.05) %>%
+  arrange(`FDR q-value`)
+
+head(up_gsea_significant)
+```
+
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(forcats)
+
+#################
+#### Dotplot ####
+#################
+up_dotplot_data <- up_gsea_results %>%
+  mutate(
+    `FDR q-value` = as.numeric(`FDR q-value`),
+    `# Genes in Overlap (k)` =
+      as.numeric(`# Genes in Overlap (k)`),
+    neg_log10_FDR = -log10(
+      pmax(`FDR q-value`, 1e-300)
+    ),
+    pathway = str_replace_all(`Gene Set Name`, "_", " "),
+    pathway = str_wrap(pathway, width = 35)
+  ) %>%
+  filter(
+    !is.na(`FDR q-value`),
+    `FDR q-value` >= 0
+  ) %>%
+  group_by(comparison) %>%
+  slice_min(
+    order_by = `FDR q-value`,
+    n = 10,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+
+up_p_dot <- ggplot(
+  up_dotplot_data,
+  aes(
+    x = neg_log10_FDR,
+    y = reorder(pathway, neg_log10_FDR),
+    size = `# Genes in Overlap (k)`,
+    color = collection
+  )
+) +
+  geom_point(alpha = 0.85) +
+  geom_vline(
+    xintercept = -log10(0.05),
+    linetype = "dashed",
+    color = "grey40"
+  ) +
+  facet_wrap(
+    ~ comparison,
+    scales = "free_y",
+    ncol = 1
+  ) +
+  labs(
+    title = "Enriched Pathways in all the Datasets",
+    x = expression(-log[10]("FDR q-value")),
+    y = "Enriched Pathways",
+    size = "Overlapping Genes",
+    color = "Collection"
+  ) +
+  theme_bw() +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold",
+      size = 14
+    ),
+    axis.text.y = element_text(size = 9),
+    axis.text.x = element_text(size = 10),
+    strip.text = element_text(face = "bold", size = 11),
+    legend.position = "right"
+  )
+
+print(up_p_dot)
+
+ggsave(
+  file.path(homedir, "Images", "up_GSEA_dotplot.png"),
+  plot = up_p_dot,
+  width = 12,
+  height = 15,
+  dpi = 300
+)
+```
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(forcats)
+
+#####################
+#### Heatmap ########
+#####################
+
+# Create unique pathway identifiers
+up_gsea_results <- up_gsea_results %>%
+  mutate(
+    neg_log10_FDR = -log10(pmax(`FDR q-value`, 1e-300))
+  )
+
+up_heatmap_data <- up_gsea_results %>%
+  filter(
+    !is.na(`FDR q-value`),
+    `FDR q-value` < 0.05
+  ) %>%
+  mutate(
+    pathway = paste(collection, `Gene Set Name`, sep = " | ")
+  ) %>%
+  group_by(pathway, comparison) %>%
+  slice_min(
+    order_by = `FDR q-value`,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+
+up_top_pathways <- up_heatmap_data %>%
+  group_by(pathway) %>%
+  summarise(
+    best_FDR = min(`FDR q-value`),
+    .groups = "drop"
+  ) %>%
+  slice_min(
+    order_by = best_FDR,
+    n = 25,
+    with_ties = FALSE
+  ) %>%
+  pull(pathway)
+
+up_heatmap_plot_data <- up_heatmap_data %>%
+  filter(pathway %in% up_top_pathways) %>%
+  complete(pathway = up_top_pathways, comparison) %>%
+  mutate(pathway = factor(pathway, levels = rev(up_top_pathways)))
+
+up_p_heatmap <- ggplot(
+  up_heatmap_plot_data,
+  aes(
+    x = comparison,
+    y = pathway,
+    fill = neg_log10_FDR
+  )
+) +
+  geom_tile(
+    color = "grey40",
+    linewidth = 0.5
+  ) +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "Comparison of Enriched Pathways",
+    x = "Tissue Type",
+    y = "Enriched Pathways"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(
+      angle = 30,
+      hjust = 1
+    ),
+    panel.grid = element_blank(),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+
+print(up_p_heatmap)
+
+ggsave(
+  file.path(homedir, "Images", "up_GSEA_pathway_heatmap.png"),
+  plot = up_p_heatmap,
+  width = 12,
+  height = 10,
+  dpi = 300,
+  bg = "white"
+)
+
+```
+
+
+
+
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(ComplexHeatmap)
+library(circlize)
+
+placenta_order <- c("Placenta Preeclampsia", "Placenta Preterm Birth")
+
+placenta_heatmap_data <- up_gsea_results %>%
+  filter(comparison %in% placenta_order,
+         !is.na(`FDR q-value`),
+         `FDR q-value` < 0.05) %>%
+  mutate(
+    neg_log10_FDR = -log10(pmax(`FDR q-value`, 1e-300)),
+    pathway = paste(collection, `Gene Set Name`, sep = " | ")
+  ) %>%
+  group_by(pathway, comparison) %>%
+  slice_min(`FDR q-value`, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+# Top 15 per comparison so both columns are represented
+placenta_top_pathways <- placenta_heatmap_data %>%
+  group_by(comparison) %>%
+  slice_min(`FDR q-value`, n = 15, with_ties = FALSE) %>%
+  ungroup() %>%
+  distinct(pathway) %>%
+  pull(pathway)
+
+placenta_matrix <- placenta_heatmap_data %>%
+  filter(pathway %in% placenta_top_pathways) %>%
+  select(pathway, comparison, neg_log10_FDR) %>%
+  pivot_wider(names_from = comparison, values_from = neg_log10_FDR) %>%
+  tibble::column_to_rownames("pathway") %>%
+  as.matrix()
+
+# Make sure both columns exist, in a fixed order
+for (cn in setdiff(placenta_order, colnames(placenta_matrix))) {
+  placenta_matrix <- cbind(placenta_matrix,
+                           setNames(data.frame(rep(NA_real_, nrow(placenta_matrix))), cn) %>% as.matrix())
+}
+placenta_matrix <- placenta_matrix[, placenta_order, drop = FALSE]
+placenta_matrix[is.na(placenta_matrix)] <- 0
+
+# Scale suited to this pair: preeclampsia reaches ~55, preterm birth is ~2-4
+col_fun <- colorRamp2(
+  c(0, 1.3, 3, 10, 30, 55),
+  c("white", "#FEE08B", "#FDAE61", "#F46D43", "#C0392B", "#7F0000")
+)
+
+placenta_heatmap <- Heatmap(
+  placenta_matrix,
+  name = "-log10(FDR)",
+  col = col_fun,
+  cluster_rows = TRUE,
+  cluster_columns = FALSE,
+  row_names_gp = grid::gpar(fontsize = 8),
+  column_names_gp = grid::gpar(fontsize = 10),
+  column_names_rot = 30,
+  rect_gp = grid::gpar(col = "grey70", lwd = 0.5),
+  column_title = "Placenta: Preeclampsia vs Preterm Birth",
+  row_title = "Enriched Pathways",
+  heatmap_legend_param = list(title = "-log10(FDR)", at = c(0, 1.3, 3, 10, 30, 55))
+)
+
+draw(placenta_heatmap)
+
+png(file.path(homedir, "Images", "placenta_GSEA_pathway_heatmap.png"),
+    width = 12, height = 8, units = "in", res = 300)
+draw(placenta_heatmap)
+dev.off()
+```
+
+
+
+```{r}
+library(ComplexHeatmap)
+library(circlize)
+library(dplyr)
+
+up_heatmap_matrix_data <- up_heatmap_data %>%
+  filter(pathway %in% up_top_pathways) %>%
+  select(pathway, comparison, neg_log10_FDR) %>%
+  distinct(pathway, comparison, .keep_all = TRUE) %>%
+  tidyr::pivot_wider(
+    names_from = comparison,
+    values_from = neg_log10_FDR
+  )
+
+up_heatmap_matrix <- up_heatmap_matrix_data %>%
+  tibble::column_to_rownames("pathway") %>%
+  as.matrix()
+
+# Replace missing values
+up_heatmap_matrix[is.na(up_heatmap_matrix)] <- 0
+
+# Define color gradient
+col_fun <- colorRamp2(
+  c(0, 1, 2, 4, 6),
+  c("white", "#FEE08B", "#FDAE61", "#F46D43", "#7F0000")
+)
+
+# Generate heatmap
+up_p_heatmap <- Heatmap(
+  up_heatmap_matrix,
+
+  name = "-log10(FDR)",
+
+  col = col_fun,
+
+  na_col = "grey90",
+
+  cluster_rows = TRUE,
+  cluster_columns = FALSE,
+
+  show_row_names = TRUE,
+  show_column_names = TRUE,
+
+  row_names_gp = grid::gpar(fontsize = 8),
+  column_names_gp = grid::gpar(fontsize = 10),
+
+  column_names_rot = 30,
+
+  rect_gp = grid::gpar(
+    col = "grey70",
+    lwd = 0.5
+  ),
+
+  column_title = "Comparison of Enriched Pathways",
+  row_title = "Enriched Pathways",
+
+  heatmap_legend_param = list(
+    title = "-log10(FDR)",
+    at = c(0, 1, 2, 4, 6)
+  )
+)
+
+draw(up_p_heatmap)
+```
+
+
+
+
+
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(forcats)
+
+#########################################################
+#### focused inflammatory and immune-related heatmap ####
+#########################################################
+immune_pattern <- paste(
+  "inflamm",
+  "immune",
+  "interferon",
+  "cytokine",
+  "chemokine",
+  "leukocyte",
+  "macrophage",
+  "neutrophil",
+  "complement",
+  "TNF",
+  "NF.?kB",
+  "toll.like",
+  "interleukin",
+  "antigen",
+  "lymphocyte",
+  "monocyte",
+  sep = "|"
+)
+
+up_immune_data <- up_heatmap_data %>%
+  filter(
+    str_detect(
+      str_to_lower(
+        paste(`Gene Set Name`, Description)
+      ),
+      regex(immune_pattern, ignore_case = TRUE)
+    )
+  )
+
+up_immune_top <- up_immune_data %>%
+  group_by(pathway) %>%
+  summarise(
+    best_FDR = min(`FDR q-value`),
+    .groups = "drop"
+  ) %>%
+  slice_min(
+    order_by = best_FDR,
+    n = 20,
+    with_ties = FALSE
+  ) %>%
+  pull(pathway)
+
+up_immune_heatmap <- up_immune_data %>%
+  filter(pathway %in% up_immune_top) %>%
+  select(pathway, comparison, neg_log10_FDR) %>%
+  complete(
+    pathway,
+    comparison,
+    fill = list(neg_log10_FDR = NA_real_)
+  ) %>%
+  mutate(
+    pathway = factor(
+      pathway,
+      levels = rev(up_immune_top)
+    )
+  )
+
+up_p_immune <- ggplot(
+  up_immune_heatmap,
+  aes(
+    x = comparison,
+    y = pathway,
+    fill = neg_log10_FDR
+  )
+) +
+  geom_tile(
+    color = "white",
+    linewidth = 0.5
+  ) +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "Inflammatory and Immune-Related Pathways",
+    subtitle = "Overlap of Tissue Types",
+    x = "Tissue Type",
+    y = "Pathways"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(
+      angle = 30,
+      hjust = 1
+    ),
+    panel.grid = element_blank()
+  )
+
+print(up_p_immune)
+
+ggsave(
+  file.path(homedir, "Images", "up_GSEA_immune_heatmap.png"),
+  plot = up_p_immune,
+  width = 12,
+  height = 9,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(stringr)
+
+placenta_order <- c("Placenta Preeclampsia", "Placenta Preterm Birth")
+
+#########################################################
+#### focused inflammatory and immune-related heatmap ####
+#########################################################
+immune_pattern <- paste(
+  "inflamm", "immune", "interferon", "cytokine", "chemokine",
+  "leukocyte", "macrophage", "neutrophil", "complement", "TNF",
+  "NF.?kB", "toll.like", "interleukin", "antigen", "lymphocyte", "monocyte",
+  sep = "|"
+)
+
+placenta_immune_data <- up_gsea_results %>%
+  filter(comparison %in% placenta_order,
+         !is.na(`FDR q-value`),
+         `FDR q-value` < 0.05) %>%
+  mutate(
+    neg_log10_FDR = -log10(pmax(`FDR q-value`, 1e-300)),
+    pathway = paste(collection, `Gene Set Name`, sep = " | ")
+  ) %>%
+  filter(str_detect(paste(`Gene Set Name`, Description),
+                    regex(immune_pattern, ignore_case = TRUE))) %>%
+  group_by(pathway, comparison) %>%
+  slice_min(`FDR q-value`, n = 1, with_ties = FALSE) %>%
+  ungroup()
+
+# Top 10 immune pathways per comparison, so the weaker preterm birth
+# hits aren't crowded out by preeclampsia
+placenta_immune_top <- placenta_immune_data %>%
+  group_by(comparison) %>%
+  slice_min(`FDR q-value`, n = 10, with_ties = FALSE) %>%
+  ungroup() %>%
+  distinct(pathway) %>%
+  pull(pathway)
+
+# Row order: grouped by the comparison where each pathway is strongest
+row_order <- placenta_immune_data %>%
+  filter(pathway %in% placenta_immune_top) %>%
+  group_by(pathway) %>%
+  summarise(best_comp = comparison[which.max(neg_log10_FDR)],
+            best_val  = max(neg_log10_FDR),
+            .groups = "drop") %>%
+  mutate(best_comp = factor(best_comp, levels = placenta_order)) %>%
+  arrange(best_comp, desc(best_val)) %>%
+  pull(pathway)
+
+placenta_immune_heatmap <- placenta_immune_data %>%
+  filter(pathway %in% placenta_immune_top) %>%
+  select(pathway, comparison, neg_log10_FDR) %>%
+  complete(pathway = row_order, comparison = placenta_order) %>%
+  mutate(
+    pathway    = factor(pathway, levels = rev(row_order)),
+    comparison = factor(comparison, levels = placenta_order),
+    label      = ifelse(is.na(neg_log10_FDR), "", sprintf("%.1f", neg_log10_FDR))
+  )
+
+placenta_p_immune <- ggplot(
+  placenta_immune_heatmap,
+  aes(x = comparison, y = pathway, fill = neg_log10_FDR)
+) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  geom_text(aes(label = label), size = 2.8, color = "black") +
+  scale_fill_viridis_c(
+    option    = "magma",
+    direction = -1,          # low = light, high = dark
+    trans     = "sqrt",      # keeps the weak preterm birth values visible
+    breaks    = c(0, 2, 5, 10, 25, 50),
+    name      = expression(-log[10]("FDR")),
+    na.value  = "grey90"
+  ) +
+  scale_x_discrete(position = "top") +
+  scale_y_discrete(labels = function(x) str_trunc(x, 70)) +
+  labs(
+    title    = "Inflammatory and Immune-Related Pathways",
+    subtitle = "Placenta: Preeclampsia vs Preterm Birth",
+    x = NULL,
+    y = "Pathways"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title       = element_text(hjust = 0.5, face = "bold"),
+    plot.subtitle    = element_text(hjust = 0.5),
+    axis.text.y      = element_text(size = 8),
+    axis.text.x      = element_text(size = 10, angle = 30, hjust = 0),
+    panel.grid       = element_blank(),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.background  = element_rect(fill = "white", color = NA)
+  )
+
+print(placenta_p_immune)
+
+ggsave(
+  file.path(homedir, "Images", "placenta_GSEA_immune_heatmap.png"),
+  plot = placenta_p_immune,
+  width = 12, height = 8, dpi = 300, bg = "white"
+)
+```
+
+
+## LISA Analysis 
+## Step 4: Analysis of transcription factors between Placental PTB and Placental Preeclampsia via LISA
+
+```{r}
 library(readr)
+library(dplyr)
+library(stringr)
+
+#LISA Direct
+ptb_lisa_direct <- read_csv(file.path(homedir, "LISA", "PTB_Placenta_lisa_direct_dedup.csv"))
+glimpse(ptb_lisa_direct)
+head(ptb_lisa_direct)
+
+preec_lisa_direct <- read_csv(file.path(homedir, "LISA", "Preec_lisa_direct_dedup.csv"))
+glimpse(preec_lisa_direct)
+head(preec_lisa_direct)
+
+#LISA ChipSeq
+ptb_lisa_chipseq <- read_csv(file.path(homedir, "LISA", "PTB_Placenta_chipseq_cauchy_combine_dedup.csv"))
+head(ptb_lisa_chipseq)
+
+preec_lisa_chipseq <- read_csv(file.path(homedir, "LISA", "Preec_Placenta_chipseq_cauchy_combine_dedup.csv"))
+head(preec_lisa_chipseq)
+
+#LISA Motif
+ptb_lisa_motif <- read_csv(file.path(homedir, "LISA", "PTB_Placenta_motif_cauchy_combine_dedup.csv"))
+head(ptb_lisa_motif)
+
+preec_lisa_motif <- read_csv(file.path(homedir, "LISA", "Preec_motif_cauchy_combine_dedup.csv"))
+head(preec_lisa_motif)
+
+###########################################
+####Add analysis labels and calculate FDR #
+###########################################
+# FDR and Rank are calculated across every row in the file
+# (every dataset / motif that was tested), before collapsing to one row per TF
+ptb_lisa_direct <- ptb_lisa_direct %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+preec_lisa_direct <- preec_lisa_direct %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+
+
+ptb_lisa_chipseq <- ptb_lisa_chipseq %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+preec_lisa_chipseq <- preec_lisa_chipseq %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+
+
+ptb_lisa_motif <- ptb_lisa_motif %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+preec_lisa_motif <- preec_lisa_motif %>%
+  mutate(
+    TF = str_to_upper(str_trim(TF)),
+    FDR = p.adjust(pval, method = "BH"),
+    Rank = rank(pval, ties.method = "min")
+  )
+
+# Direct LISA: summarize to one row per TF
+ptb_direct_results <- ptb_lisa_direct %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(TF, pval, FDR, Rank) %>%
+  rename(
+    direct_pval = pval,
+    direct_FDR = FDR,
+    direct_rank = Rank
+  )
+preec_direct_results <- preec_lisa_direct %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(TF, pval, FDR, Rank) %>%
+  rename(
+    direct_pval = pval,
+    direct_FDR = FDR,
+    direct_rank = Rank
+  )
+
+# ChIP-seq: summarize to one row per TF
+ptb_chipseq_results <- ptb_lisa_chipseq %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(TF, pval, FDR, Rank) %>%
+  rename(
+    chipseq_pval = pval,
+    chipseq_FDR = FDR,
+    chipseq_rank = Rank
+  )
+preec_chipseq_results <- preec_lisa_chipseq %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(TF, pval, FDR, Rank) %>%
+  rename(
+    chipseq_pval = pval,
+    chipseq_FDR = FDR,
+    chipseq_rank = Rank
+  )
+
+# Motif: summarize to one row per TF
+ptb_lisa_motif_summary <- ptb_lisa_motif %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+preec_lisa_motif_summary <- preec_lisa_motif %>%
+  group_by(TF) %>%
+  slice_min(
+    order_by = pval,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  ungroup()
+
+ptb_motif_results <- ptb_lisa_motif_summary %>%
+  select(
+    TF, pval, FDR, Rank,
+    source, description, nmotifs
+  ) %>%
+  rename(
+    motif_pval = pval,
+    motif_FDR = FDR,
+    motif_rank = Rank,
+    motif_source = source,
+    motif_description = description,
+    motif_count = nmotifs
+  )
+preec_motif_results <- preec_lisa_motif_summary %>%
+  select(
+    TF, pval, FDR, Rank,
+    source, description, nmotifs
+  ) %>%
+  rename(
+    motif_pval = pval,
+    motif_FDR = FDR,
+    motif_rank = Rank,
+    motif_source = source,
+    motif_description = description,
+    motif_count = nmotifs
+  )
+
+# Combine all three analyses
+ptb_lisa_comparison <- ptb_direct_results %>%
+  full_join(ptb_chipseq_results, by = "TF") %>%
+  full_join(ptb_motif_results, by = "TF")
+
+preec_lisa_comparison <- preec_direct_results %>%
+  full_join(preec_chipseq_results, by = "TF") %>%
+  full_join(preec_motif_results, by = "TF")
+
+#########################################################
+#### Identify regulators supported by multiple analyses #
+#########################################################
+
+ptb_lisa_comparison <- ptb_lisa_comparison %>%
+  mutate(
+    direct_sig = !is.na(direct_FDR) & direct_FDR < 0.05,
+    chipseq_sig = !is.na(chipseq_FDR) & chipseq_FDR < 0.05,
+    motif_sig = !is.na(motif_FDR) & motif_FDR < 0.05,
+
+    significant_count =
+      as.integer(direct_sig) +
+      as.integer(chipseq_sig) +
+      as.integer(motif_sig),
+
+    # Rank based support (top 50 in each analysis), for when few TFs pass FDR
+    top_count =
+      as.integer(!is.na(direct_rank) & direct_rank <= 50) +
+      as.integer(!is.na(chipseq_rank) & chipseq_rank <= 50) +
+      as.integer(!is.na(motif_rank) & motif_rank <= 50),
+
+    best_FDR = pmin(direct_FDR, chipseq_FDR, motif_FDR, na.rm = TRUE)
+  ) %>%
+  arrange(desc(significant_count), best_FDR)
+
+preec_lisa_comparison <- preec_lisa_comparison %>%
+  mutate(
+    direct_sig = !is.na(direct_FDR) & direct_FDR < 0.05,
+    chipseq_sig = !is.na(chipseq_FDR) & chipseq_FDR < 0.05,
+    motif_sig = !is.na(motif_FDR) & motif_FDR < 0.05,
+
+    significant_count =
+      as.integer(direct_sig) +
+      as.integer(chipseq_sig) +
+      as.integer(motif_sig),
+
+    # Rank based support (top 50 in each analysis), for when few TFs pass FDR
+    top_count =
+      as.integer(!is.na(direct_rank) & direct_rank <= 50) +
+      as.integer(!is.na(chipseq_rank) & chipseq_rank <= 50) +
+      as.integer(!is.na(motif_rank) & motif_rank <= 50),
+
+    best_FDR = pmin(direct_FDR, chipseq_FDR, motif_FDR, na.rm = TRUE)
+  ) %>%
+  arrange(desc(significant_count), best_FDR)
+
+# Regulators significant in at least two analyses
+ptb_lisa_multi_supported <- ptb_lisa_comparison %>%
+  filter(significant_count >= 2) %>%
+  arrange(desc(significant_count), best_FDR)
+
+preec_lisa_multi_supported <- preec_lisa_comparison %>%
+  filter(significant_count >= 2) %>%
+  arrange(desc(significant_count), best_FDR)
+
+# Regulators in the top 50 of at least two analyses (rank based)
+ptb_lisa_top_supported <- ptb_lisa_comparison %>%
+  filter(top_count >= 2) %>%
+  arrange(desc(top_count), best_FDR)
+
+preec_lisa_top_supported <- preec_lisa_comparison %>%
+  filter(top_count >= 2) %>%
+  arrange(desc(top_count), best_FDR)
+
+# View results
+nrow(ptb_lisa_multi_supported)
+nrow(preec_lisa_multi_supported)
+head(ptb_lisa_multi_supported)
+head(preec_lisa_multi_supported)
+head(ptb_lisa_top_supported)
+
+write_csv(ptb_lisa_comparison, file.path(homedir, "LISA", "PTB_Placenta_all_TFs_comparison.csv"))
+write_csv(preec_lisa_comparison, file.path(homedir, "LISA", "Preec_Placenta_all_TFs_comparison.csv"))
+write_csv(ptb_lisa_multi_supported, file.path(homedir, "LISA", "PTB_Placenta_multi_supported_TFs.csv"))
+write_csv(preec_lisa_multi_supported, file.path(homedir, "LISA", "Preec_Placenta_multi_supported_TFs.csv"))
+write_csv(ptb_lisa_top_supported, file.path(homedir, "LISA", "PTB_Placenta_top_ranked_supported_TFs.csv"))
+write_csv(preec_lisa_top_supported, file.path(homedir, "LISA", "Preec_Placenta_top_ranked_supported_TFs.csv"))
+```
+
+
+```{r}
+###################################################
+#### heatmap of the transcription-factor evidence #
+###################################################
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+
+##################################################
+# Preeclampsia placenta
+##################################################
+# Prepare heatmap data using multi-supported TFs
+preec_lisa_heatmap_data <- preec_lisa_multi_supported %>%
+  arrange(best_FDR) %>%
+  slice_head(n = 30) %>%
+  select(
+    TF,
+    direct_FDR,
+    chipseq_FDR,
+    motif_FDR
+  ) %>%
+  pivot_longer(
+    cols = -TF,
+    names_to = "analysis",
+    values_to = "FDR"
+  ) %>%
+  mutate(
+    analysis = recode(
+      analysis,
+      direct_FDR = "Direct LISA",
+      chipseq_FDR = "ChIP-seq",
+      motif_FDR = "Motif"
+    ),
+    neg_log10_FDR = -log10(pmax(FDR, 1e-300))
+  )
+
+# Keep the strongest TF at the top of the plot
+preec_tf_order <- unique(preec_lisa_heatmap_data$TF)
+preec_lisa_heatmap_data <- preec_lisa_heatmap_data %>%
+  mutate(TF = factor(TF, levels = rev(preec_tf_order)))
+
+# Create heatmap
+preec_p_lisa_heatmap <- ggplot(
+  preec_lisa_heatmap_data,
+  aes(x = analysis, y = TF, fill = neg_log10_FDR)
+) +
+  geom_tile(color = "white") +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "LISA Transcription Factor Analysis",
+    subtitle = "Top 30 Preeclampsia Placenta TFs Supported by Multiple Analyses",
+    x = "LISA Evidence Type",
+    y = "Transcription Factor"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.title = element_text(
+      hjust = 0.5, face = "bold"
+    ),
+    plot.subtitle = element_text(hjust = 0.5),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    panel.grid = element_blank()
+  )
+
+print(preec_p_lisa_heatmap)
+
+ggsave(
+  file.path(homedir, "Images", "Preec_Placenta_LISA_TF_heatmap.png"),
+  plot = preec_p_lisa_heatmap,
+  width = 9,
+  height = 11,
+  dpi = 300,
+  bg = "white"
+)
+
+##################################################
+# Preterm birth placenta
+##################################################
+# Very few PTB TFs pass FDR < 0.05 in two analyses, so this uses the
+# rank based list (top 50 in at least two analyses)
+ptb_lisa_heatmap_data <- ptb_lisa_top_supported %>%
+  arrange(best_FDR) %>%
+  slice_head(n = 30) %>%
+  select(
+    TF,
+    direct_FDR,
+    chipseq_FDR,
+    motif_FDR
+  ) %>%
+  pivot_longer(
+    cols = -TF,
+    names_to = "analysis",
+    values_to = "FDR"
+  ) %>%
+  mutate(
+    analysis = recode(
+      analysis,
+      direct_FDR = "Direct LISA",
+      chipseq_FDR = "ChIP-seq",
+      motif_FDR = "Motif"
+    ),
+    neg_log10_FDR = -log10(pmax(FDR, 1e-300))
+  )
+
+# Keep the strongest TF at the top of the plot
+ptb_tf_order <- unique(ptb_lisa_heatmap_data$TF)
+ptb_lisa_heatmap_data <- ptb_lisa_heatmap_data %>%
+  mutate(TF = factor(TF, levels = rev(ptb_tf_order)))
+
+# Create heatmap
+ptb_p_lisa_heatmap <- ggplot(
+  ptb_lisa_heatmap_data,
+  aes(x = analysis, y = TF, fill = neg_log10_FDR)
+) +
+  geom_tile(color = "white") +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "LISA Transcription Factor Analysis",
+    subtitle = "The 15 Preterm Birth Placenta TFs Supported by Multiple Analyses",
+    x = "LISA Evidence Type",
+    y = "Transcription Factor"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.title = element_text(
+      hjust = 0.5, face = "bold"
+    ),
+    plot.subtitle = element_text(hjust = 0.5),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    panel.grid = element_blank()
+  )
+
+print(ptb_p_lisa_heatmap)
+
+ggsave(
+  file.path(homedir, "Images", "PTB_Placenta_LISA_TF_heatmap.png"),
+  plot = ptb_p_lisa_heatmap,
+  width = 9,
+  height = 11,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+
+
+```{r}
+###########################################
+#### literature immune/inflammatory panel #
+###########################################
+immune_inflammatory_TFs <- c(
+  # NF-kB signaling
+  "RELA", "NFKB1", "NFKB2", "RELB",
+
+  # Interferon and cytokine signaling
+  "STAT1", "STAT2", "STAT3", "STAT4",
+  "STAT5A", "STAT5B",
+  "IRF1", "IRF3", "IRF7", "IRF8", "IRF9",
+
+  # Myeloid differentiation
+  "SPI1", "CEBPB", "CEBPA", "SPIB",
+
+  # T-cell differentiation
+  "TBX21", "GATA3", "RORC", "FOXP3",
+
+  # T-cell activation
+  "NFATC1", "NFATC2",
+
+  # AP-1 signaling
+  "JUN", "JUNB", "JUND",
+  "FOS", "FOSB", "ATF3"
+)
+
+#################################
+#### literature placental panel #
+#################################
+placental_TFs <- c(
+  "TEAD1",
+  "TEAD3",
+  "HIF1A",
+  "EPAS1",
+  "VGLL3"
+)
+
+#####################################################
+#### immune/inflammatory and placental regulators ###
+#####################################################
+# Preeclampsia placenta
+preec_immune_TF_results <- preec_lisa_comparison %>%
+  filter(TF %in% immune_inflammatory_TFs) %>%
+  arrange(desc(significant_count), best_FDR)
+nrow(preec_immune_TF_results)
+head(preec_immune_TF_results)
+
+preec_placental_TF_results <- preec_lisa_comparison %>%
+  filter(TF %in% placental_TFs) %>%
+  arrange(desc(significant_count), best_FDR)
+nrow(preec_placental_TF_results)
+head(preec_placental_TF_results)
+
+# Preterm birth placenta
+ptb_immune_TF_results <- ptb_lisa_comparison %>%
+  filter(TF %in% immune_inflammatory_TFs) %>%
+  arrange(desc(significant_count), best_FDR)
+nrow(ptb_immune_TF_results)
+head(ptb_immune_TF_results)
+
+ptb_placental_TF_results <- ptb_lisa_comparison %>%
+  filter(TF %in% placental_TFs) %>%
+  arrange(desc(significant_count), best_FDR)
+nrow(ptb_placental_TF_results)
+head(ptb_placental_TF_results)
+
+# Panel TFs that are missing from a dataset (not tested / not in the LISA files)
+setdiff(immune_inflammatory_TFs, preec_lisa_comparison$TF)
+setdiff(immune_inflammatory_TFs, ptb_lisa_comparison$TF)
+setdiff(placental_TFs, preec_lisa_comparison$TF)
+setdiff(placental_TFs, ptb_lisa_comparison$TF)
+```
+
+
+```{r}
+# Preeclampsia placenta
+preec_immune_TF_multi_supported <- preec_immune_TF_results %>%
+  filter(significant_count >= 2)
+nrow(preec_immune_TF_multi_supported)
+head(preec_immune_TF_multi_supported)
+
+preec_placental_TF_multi_supported <- preec_placental_TF_results %>%
+  filter(significant_count >= 2)
+nrow(preec_placental_TF_multi_supported)
+head(preec_placental_TF_multi_supported)
+
+# Preterm birth placenta
+ptb_immune_TF_multi_supported <- ptb_immune_TF_results %>%
+  filter(significant_count >= 2)
+nrow(ptb_immune_TF_multi_supported)
+head(ptb_immune_TF_multi_supported)
+
+ptb_placental_TF_multi_supported <- ptb_placental_TF_results %>%
+  filter(significant_count >= 2)
+nrow(ptb_placental_TF_multi_supported)
+head(ptb_placental_TF_multi_supported)
+```
+
+```{r}
+library(tidyverse)
+
+# TFs to plot: multi-supported in either dataset
+# (PTB has almost none at FDR < 0.05, so the same TFs are shown for both
+# datasets to make the comparison visible instead of plotting an empty panel)
+immune_TFs_to_plot <- union(
+  preec_immune_TF_multi_supported$TF,
+  ptb_immune_TF_multi_supported$TF
+)
+
+placental_TFs_to_plot <- union(
+  preec_placental_TF_multi_supported$TF,
+  ptb_placental_TF_multi_supported$TF
+)
+
+# Combine immune and placental TF results for both datasets
+TF_plot_data <- bind_rows(
+  preec_lisa_comparison %>%
+    filter(TF %in% immune_TFs_to_plot) %>%
+    mutate(category = "Immune/Inflammatory", dataset = "Preeclampsia"),
+
+  preec_lisa_comparison %>%
+    filter(TF %in% placental_TFs_to_plot) %>%
+    mutate(category = "Placental", dataset = "Preeclampsia"),
+
+  ptb_lisa_comparison %>%
+    filter(TF %in% immune_TFs_to_plot) %>%
+    mutate(category = "Immune/Inflammatory", dataset = "Preterm Birth"),
+
+  ptb_lisa_comparison %>%
+    filter(TF %in% placental_TFs_to_plot) %>%
+    mutate(category = "Placental", dataset = "Preterm Birth")
+)
+
+# Reshape for heatmap
+TF_heatmap_data <- TF_plot_data %>%
+  select(
+    TF,
+    category,
+    dataset,
+    direct_FDR,
+    chipseq_FDR,
+    motif_FDR
+  ) %>%
+  pivot_longer(
+    cols = c(direct_FDR, chipseq_FDR, motif_FDR),
+    names_to = "analysis",
+    values_to = "FDR"
+  ) %>%
+  mutate(
+    analysis = recode(
+      analysis,
+      direct_FDR = "Direct LISA",
+      chipseq_FDR = "ChIP-seq",
+      motif_FDR = "Motif"
+    ),
+    analysis = factor(analysis, levels = c("Direct LISA", "ChIP-seq", "Motif")),
+    dataset = factor(dataset, levels = c("Preeclampsia", "Preterm Birth")),
+    neg_log10_FDR = -log10(pmax(FDR, 1e-300))
+  )
 
 ```
 
 
-```{r common_TFs}
+```{r}
+immune_heatmap <- TF_heatmap_data %>%
+  filter(category == "Immune/Inflammatory") %>%
+  ggplot(
+    aes(
+      x = analysis,
+      y = reorder(TF, neg_log10_FDR, FUN = function(x) max(x, na.rm = TRUE)),
+      fill = neg_log10_FDR
+    )
+  ) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  facet_wrap(~ dataset) +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "Immune and Inflammatory Transcription Factors",
+    subtitle = "Preeclampsia and Preterm Birth Placenta",
+    x = "LISA Evidence Type",
+    y = "Transcription Factor"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(hjust = 0.5),
+    strip.text = element_text(face = "bold"),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    panel.grid = element_blank()
+  )
 
+print(immune_heatmap)
+
+ggsave(
+  file.path(homedir, "Images", "immune_TF_heatmap.png"),
+  immune_heatmap,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "white"
+)
 ```
+
+
+```{r}
+placental_heatmap <- TF_heatmap_data %>%
+  filter(category == "Placental") %>%
+  ggplot(
+    aes(
+      x = analysis,
+      y = reorder(TF, neg_log10_FDR, FUN = function(x) max(x, na.rm = TRUE)),
+      fill = neg_log10_FDR
+    )
+  ) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  facet_wrap(~ dataset) +
+  scale_fill_viridis_c(
+    option = "magma",
+    name = expression(-log[10]("FDR")),
+    na.value = "grey90"
+  ) +
+  labs(
+    title = "Placental-Related Transcription Factors",
+    subtitle = "Preeclampsia and Preterm Birth Placenta",
+    x = "LISA Evidence Type",
+    y = "Transcription Factor"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA),
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(hjust = 0.5),
+    strip.text = element_text(face = "bold"),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    panel.grid = element_blank()
+  )
+
+print(placental_heatmap)
+
+ggsave(
+  file.path(homedir, "Images", "placental_TF_heatmap.png"),
+  placental_heatmap,
+  width = 10,
+  height = 5,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+
+
+```{r}
+immune_dotplot <- TF_heatmap_data %>%
+  filter(category == "Immune/Inflammatory") %>%
+  ggplot(
+    aes(
+      x = analysis,
+      y = TF,
+      size = neg_log10_FDR,
+      color = analysis
+    )
+  ) +
+  geom_point(alpha = 0.85) +
+  facet_wrap(~ dataset) +
+  labs(
+    title = "LISA Evidence Supporting Immune/Inflammatory TFs",
+    subtitle = "Preeclampsia and Preterm Birth Placenta",
+    x = "LISA Evidence Type",
+    y = "Transcription Factor",
+    size = expression(-log[10]("FDR")),
+    color = "LISA Evidence Type"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    plot.subtitle = element_text(hjust = 0.5),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_text(angle = 30, hjust = 1),
+    panel.grid.minor = element_blank()
+  )
+
+print(immune_dotplot)
+
+ggsave(
+  file.path(homedir, "Images", "immune_TF_dotplot.png"),
+  immune_dotplot,
+  width = 10,
+  height = 6,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
