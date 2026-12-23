@@ -5,6 +5,8 @@ date: "2026-11-08"
 output: html_document
 ---
 
+Github: https://github.com/jc-rbif/preeclampsia_pretermbirth
+
 ## Step 1: Preprocessing, normalization, and differential expression analysis
 
 
@@ -19,11 +21,11 @@ library(dplyr)
 ## Dataset pulling after downlaoding from NCBI GEO
 ```{r Dataset pulling, message=FALSE, warning=FALSE}
 
-homedir <- "/Users/jo.lovelace/rbif120"
+homedir <- get(wd)
 
-ptb_blood_raw_counts <- file.path(homedir, "/Datasets/GSE96083_raw_counts_GRCh38.p13_NCBI.tsv")
-preec_raw_counts <- file.path(homedir, "/Datasets/GSE190971_raw_counts_GRCh38.p13_NCBI.tsv")
-human_genome <- file.path(homedir,"/Datasets/Human.GRCh38.p13.annot.tsv")
+ptb_blood_raw_counts <- file.path(homedir, "Datasets", "GSE96083_raw_counts_GRCh38.p13_NCBI.tsv")
+preec_raw_counts <- file.path(homedir, "Datasets", "GSE190971_raw_counts_GRCh38.p13_NCBI.tsv")
+human_genome <- file.path(homedir,"Datasets", "Human.GRCh38.p13.annot.tsv")
 
 ptb_placenta_url <- paste0(
   "https://ftp.ncbi.nlm.nih.gov/geo/series/",
